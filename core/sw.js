@@ -202,7 +202,6 @@
   load();
 })();
 
-var $netCtl;
 (() => {
 var __webpack_modules__ = ({
 "./packages/rpc/index.ts"(__unused_rspack_module, __webpack_exports__, __webpack_require__) {
@@ -336,6 +335,7 @@ var __webpack_exports__ = {};
 (() => {
 __webpack_require__.r(__webpack_exports__);
 __webpack_require__.d(__webpack_exports__, {
+  config: () => (config),
   route: () => (route),
   shouldRoute: () => (shouldRoute)
 });
@@ -360,14 +360,16 @@ addEventListener("message", (e)=>{
     }
     if (e.data.$sw$initRemoteTransport && typeof e.data.$sw$initRemoteTransport == "object") {
         const { port, prefix } = e.data.$sw$initRemoteTransport;
-        const relevantcontroller = tabs.find((tab)=>new URL(prefix).pathname.startsWith(tab.prefix));
-        if (!relevantcontroller) {
-            console.error("No relevant controller found for transport init");
-            return;
-        }
-        relevantcontroller.rpc.call("initRemoteTransport", port, [
-            port
-        ]);
+        const pending = findTabForPath(new URL(prefix).pathname).then((tab)=>{
+            if (!tab) {
+                console.error("No relevant controller found for transport init");
+                return;
+            }
+            tab.rpc.call("initRemoteTransport", port, [
+                port
+            ]);
+        });
+        e.waitUntil(pending);
     }
 });
 class ControllerReference {
@@ -449,53 +451,139 @@ class ControllerReference {
         this.rpc.call("ready", undefined);
     }
 }
+// tab registrations only live in memory, so they vanish whenever the browser
+// stops this worker. routing therefore keys off the prefix in the url, and a
+// request for a tab we don't know about asks the owning page to reconnect and
+// waits for it instead of falling through to the network.
+//
+// the prefix is whatever the page configured, so it can't be baked in here.
+// every controller reports its prefix on init, and the worker keeps the set it
+// has seen in cache storage, which (unlike the worker's memory) survives the
+// worker being stopped.
+const config = {
+    reviveTimeout: 10000
+};
+const PREFIX_CACHE = "$controller$sw";
+const PREFIX_KEY = new URL("/$controller$/prefixes", location.origin).href;
+let knownPrefixes = [];
+let prefixesLoaded = false;
+const prefixesReady = (async ()=>{
+    try {
+        const cache = await caches.open(PREFIX_CACHE);
+        const res = await cache.match(PREFIX_KEY);
+        if (res) {
+            const stored = await res.json();
+            if (Array.isArray(stored)) {
+                for (const prefix of stored){
+                    if (typeof prefix === "string") addPrefix(prefix);
+                }
+            }
+        }
+    } catch (e) {
+        console.error("failed to load stored controller prefixes", e);
+    } finally{
+        prefixesLoaded = true;
+    }
+})();
+function addPrefix(prefix) {
+    if (!prefix || knownPrefixes.includes(prefix)) return false;
+    knownPrefixes.push(prefix);
+    // longest first, so a nested prefix wins over the one containing it
+    knownPrefixes.sort((a, b)=>b.length - a.length);
+    return true;
+}
+async function rememberPrefix(prefix) {
+    await prefixesReady;
+    if (!addPrefix(prefix)) return;
+    try {
+        const cache = await caches.open(PREFIX_CACHE);
+        await cache.put(PREFIX_KEY, new Response(JSON.stringify(knownPrefixes), {
+            headers: {
+                "content-type": "application/json"
+            }
+        }));
+    } catch (e) {
+        console.error("failed to store controller prefix", e);
+    }
+}
 const tabs = [];
-// --- self-heal: tolerate SW restarts mid-session ---------------------------------
-// The SW can be killed while idle (browser reclamation, SW update) and woken by a
-// proxied fetch. tabs[] is rebuilt only when clients re-send $controller$init, so
-// a fetch racing (or losing) that wake-up would 404 against the static server.
-// When a /~/sj/ request matches no tab, we ping every client to re-register.
-function tabForPathname(pathname) {
-    return tabs.find((tab)=>pathname.startsWith(tab.prefix));
-}
-let lastRevivePing = 0;
-function requestRevive() {
-    const now = Date.now();
-    if (now - lastRevivePing < 500) return; // debounce: all subresources of one page
-    lastRevivePing = now;
-    console.warn("[proxy] proxied fetch with no registered tab — requesting re-init");
-    clients.matchAll().then((all)=>{
-        for (const client of all) client.postMessage({
-            $sdk$swrevive: { registered: tabs.map((t)=>t.id) }
-        });
-    });
-}
-// ---------------------------------------------------------------------------------
+const tabWaiters = new Map();
 addEventListener("message", (e)=>{
     if (!e.data) return;
     if (typeof e.data != "object") return;
     if (!e.data.$controller$init) return;
     if (typeof e.data.$controller$init != "object") return;
     const init = e.data.$controller$init;
-
+    // older controllers don't send basePrefix; their tab prefix is always
+    // `${basePrefix}${id}/`, so it can be recovered from that
+    let basePrefix = init.basePrefix;
+    if (typeof basePrefix !== "string" && init.prefix.endsWith(init.id + "/")) {
+        basePrefix = init.prefix.slice(0, -(init.id.length + 1));
+    }
+    if (basePrefix) {
+        e.waitUntil(rememberPrefix(basePrefix));
+    }
     const existing = tabs.findIndex((t)=>t.id === init.id);
     if (existing !== -1) {
         tabs.splice(existing, 1);
     }
-    tabs.push(new ControllerReference(init.prefix, init.id, e.ports[0]));
-});
-function shouldRoute(event) {
-    const url = new URL(event.request.url);
-    const tab = tabForPathname(url.pathname);
-    // Under the SW's own scope, so builds served from a subfolder heal too.
-    if (!tab && url.pathname.startsWith(new URL(self.registration.scope).pathname + "~/sj/")) {
-        // Tab registry is empty/stale (SW restart race): wake the client so it
-        // re-sends $controller$init. This fetch itself may still 404 — the next
-        // attempt succeeds, and self-repairing loads recover automatically.
-        requestRevive();
+    const tab = new ControllerReference(init.prefix, init.id, e.ports[0]);
+    tabs.push(tab);
+    const waiters = tabWaiters.get(init.id);
+    if (waiters) {
+        tabWaiters.delete(init.id);
+        for (const resolve of waiters)resolve(tab);
     }
-    return tab !== undefined;
+});
+function tabIdFromPath(pathname) {
+    const prefix = knownPrefixes.find((p)=>pathname.startsWith(p));
+    if (!prefix) return null;
+    const id = pathname.slice(prefix.length).split("/")[0];
+    return id || null;
 }
+async function findTabForPath(pathname) {
+    const tab = tabs.find((tab)=>pathname.startsWith(tab.prefix));
+    if (tab) return tab;
+    await prefixesReady;
+    const id = tabIdFromPath(pathname);
+    if (!id) return undefined;
+    return new Promise((resolve)=>{
+        let waiters = tabWaiters.get(id);
+        const first = !waiters;
+        if (!waiters) {
+            waiters = [];
+            tabWaiters.set(id, waiters);
+        }
+        const timeout = setTimeout(()=>{
+            const list = tabWaiters.get(id);
+            if (list) {
+                const idx = list.indexOf(onTab);
+                if (idx !== -1) list.splice(idx, 1);
+                if (list.length === 0) tabWaiters.delete(id);
+            }
+            resolve(undefined);
+        }, config.reviveTimeout);
+        const onTab = (tab)=>{
+            clearTimeout(timeout);
+            resolve(tab);
+        };
+        waiters.push(onTab);
+        if (first) requestRevive(id);
+    });
+}
+async function requestRevive(id) {
+    const all = await self.clients.matchAll({
+        includeUncontrolled: true
+    });
+    for (const client of all){
+        client.postMessage({
+            $sdk$swrevive: {
+                id
+            }
+        });
+    }
+}
+// achroma
 // Error page shown in place of a page that failed to load through the
 // proxy — connection/SSL/DNS failures (which throw) and failed top-level
 // navigations (404 / 5xx responses). Subresource failures never see this:
@@ -503,18 +591,15 @@ function shouldRoute(event) {
 function isTopNavigation(event) {
     // "iframe" is the important one here: proxied pages live in iframes, so
     // their navigations arrive with destination "iframe", not "document".
-    return event.request.mode === "navigate"
-        || event.request.destination === "document"
-        || event.request.destination === "iframe";
+    return event.request.mode === "navigate" || event.request.destination === "document" || event.request.destination === "iframe";
 }
 function errorPage(detail) {
-    const safe = String(detail ?? "unknown error")
-        .replace(/[<>&"]/g, (c) => ({
+    const safe = String(detail ?? "unknown error").replace(/[<>&"]/g, (c)=>({
             "<": "&lt;",
             ">": "&gt;",
             "&": "&amp;",
             '"': "&quot;"
-        }[c]));
+        })[c]);
     // A Settings-style card (settings.css .settings-card / -header / -row):
     // "ERROR" header, then one row with the explanation on the left and the
     // raw error on the right (stacked below on narrow frames). Centred with
@@ -543,59 +628,83 @@ code{flex:0 1 46%;min-width:0;min-height:150px;max-height:220px;overflow:auto;pa
         }
     });
 }
-// Wait briefly for a tab to (re)register after a revive ping — this covers the
-// SW-restart race where the waking fetch arrives before the client's
-// $controller$init handshake lands. Returns the tab or null.
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function tabAwaiting(pathname, timeoutMs = 5000) {
-    let tab = tabForPathname(pathname);
-    if (tab) return tab;
-    requestRevive();
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        await sleep(100);
-        tab = tabForPathname(pathname);
-        if (tab) return tab;
-    }
-    return null;
+function shouldRoute(event) {
+    // respondWith has to be called synchronously, but the stored prefixes are
+    // read asynchronously. a fetch that wakes a stopped worker lands before
+    // they are back, so until then claim everything and let route() pass
+    // through whatever turns out not to be ours.
+    if (!prefixesLoaded) return true;
+    const url = new URL(event.request.url);
+    if (tabIdFromPath(url.pathname)) return true;
+    return tabs.some((tab)=>url.pathname.startsWith(tab.prefix));
 }
 async function route(event) {
     try {
         const url = new URL(event.request.url);
-        let tab = tabForPathname(url.pathname);
+        const tab = await findTabForPath(url.pathname);
+        if (!tab && !tabIdFromPath(url.pathname)) {
+            // only reachable for requests claimed before the prefixes loaded
+            return fetch(event.request);
+        }
         if (!tab) {
-            // No registered tab for this prefix — likely a freshly restarted SW.
-            // Give the client a moment to re-handshake before giving up.
-            tab = await tabAwaiting(url.pathname);
-            if (!tab) {
-                throw new Error("no proxy session for this tab (stale or restarted service worker)");
-            }
+            if (isTopNavigation(event)) return errorPage("This tab's proxy session ended. Refresh the page.");
+            return new Response("Proxy controller for this page is gone; reload the proxy page.", {
+                status: 503,
+                headers: {
+                    "content-type": "text/plain"
+                }
+            });
         }
         const client = await clients.get(event.clientId);
         const rawheaders = [
             ...event.request.headers
         ];
+        // The body as BYTES, so the transport knows how long it is.
+        //
+        // `event.request.body` is a ReadableStream whatever the page passed --
+        // a service worker sees every body that way, even the string an XHR
+        // sent -- and a transport handed a stream cannot say how many bytes are
+        // coming. epoxy therefore framed it as `transfer-encoding: chunked` on
+        // HTTP/1.1 and with no length at all on HTTP/2, where Chromium sends
+        // `content-length` on every POST that is not an explicit
+        // `duplex: "half"` upload, third in the framing block:
+        //
+        //     Host, Connection, Content-Length, Cache-Control, sec-ch-ua, ...
+        //
+        // The fix cannot be to copy the header across: `content-length` is a
+        // forbidden header name in fetch, so the shim can never read the one
+        // the page sent. It does not have to -- reading the body gives the same
+        // number, and a transport given bytes rather than a stream frames the
+        // length itself.
+        //
+        // The cost is that an upload is no longer streamed. That is also what
+        // Chromium does for every body except a `duplex: "half"` stream, which
+        // a service worker cannot distinguish anyway.
+        //
+        // `null` stays `null`. A bodyless GET handed a zero-length buffer is
+        // not the same request -- the transport then sends a body on something
+        // that must not have one, and epoxy refuses the very first GET.
+        const requestBody = event.request.body ? await event.request.arrayBuffer() : null;
         const response = await tab.rpc.call("request", {
             rawUrl: event.request.url,
             rawReferrer: event.request.referrer,
+            rawReferrerPolicy: event.request.referrerPolicy,
             destination: event.request.destination,
             mode: event.request.mode,
             referrer: event.request.referrer,
             method: event.request.method,
-            body: event.request.body,
+            body: requestBody,
             cache: event.request.cache,
             forceCrossOriginIsolated: false,
             initialHeaders: rawheaders,
             rawClientUrl: client ? client.url : undefined,
             clientId: event.clientId || event.resultingClientId
-        }, event.request.body instanceof ReadableStream || // @ts-expect-error the types for fetchevent are messed up
-        event.request.body instanceof ArrayBuffer ? [
-            event.request.body
+        }, requestBody instanceof ReadableStream || requestBody instanceof ArrayBuffer ? [
+            requestBody
         ] : undefined);
-        // Failed page loads (404 / 5xx / transport-reported status 0) swap in
-        // the error page; the real response is untouched otherwise.
+        // achroma: failed page loads (404 / 5xx / status 0) show the error
+        // page; subresources and every other response are untouched.
         if (isTopNavigation(event) && (response.status === 0 || response.status === 404 || response.status >= 500)) {
-            console.warn("Page failed to load:", response.status, response.statusText);
             return errorPage(`${response.status}${response.statusText ? " " + response.statusText : ""}`);
         }
         return new Response(response.body, {
@@ -605,14 +714,26 @@ async function route(event) {
         });
     } catch (e) {
         console.error("Service Worker error:", e);
-        // Connection/SSL/DNS failures land here — render the error page for
-        // top-level navigations, keep the bare error for subresources.
-        if (isTopNavigation(event)) {
-            return errorPage(e.message || String(e));
-        }
-        return new Response("Internal Service Worker Error: " + e.message, {
-            status: 500
-        });
+        // A network error, not a 500. When a request cannot be made at all --
+        // DNS does not resolve, the handshake dies, the transport is gone -- a
+        // browser produces no response and the fetch rejects. Answering with a
+        // status turns "could not reach the server" into "the server said
+        // something", which is a thing no browser does and a difference the
+        // page can read.
+        //
+        // Cloudflare's challenge reads exactly this. It probes
+        // `brunhild.challenges.cloudflare.com`, which resolves nowhere for
+        // anyone, and records HOW the request failed: a direct load reports
+        // `fetch_error`, where answering from here reported `http_error:500`.
+        // The probe exists to be failed; what it grades is the shape of the
+        // failure.
+        //
+        // The error is still logged above, so an internal bug stays as visible
+        // to whoever is debugging as it ever was -- just not to the page.
+        // achroma: a page (not a probe) that could not be reached at all shows
+        // the error page; everything else keeps the network error.
+        if (isTopNavigation(event)) return errorPage(e?.message || String(e));
+        return Response.error();
     }
 }
 addEventListener("install", ()=>{
@@ -621,20 +742,9 @@ addEventListener("install", ()=>{
 addEventListener("activate", (event)=>{
     event.waitUntil(clients.claim());
 });
-// the only way to know if a service worker has suddenly died is if this code runs again
-// notify all clients to send over their messageports again
-setTimeout(async ()=>{
-    console.log("service worker activated, notifying clients to revive");
-    for (const client of (await clients.matchAll())){
-        client.postMessage({
-            $sdk$swrevive: { registered: tabs.map((t)=>t.id) }
-        });
-    }
-// short delay is apparently needed
-}, 100);
 
 })();
 
-$netCtl = __webpack_exports__;
+self.$netCtl = __webpack_exports__;
 })()
 ;

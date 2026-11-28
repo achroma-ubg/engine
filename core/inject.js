@@ -1,4 +1,3 @@
-var $netCtl;
 (() => {
 var __webpack_modules__ = ({
 "./packages/sdk/src/symbols.ts"(__unused_rspack_module, __webpack_exports__, __webpack_require__) {
@@ -90,28 +89,43 @@ class RpcHelper {
 "./packages/core/dist/net-external.mjs"(__unused_rspack___webpack_module__, __webpack_exports__, __webpack_require__) {
 __webpack_require__.r(__webpack_exports__);
 __webpack_require__.d(__webpack_exports__, {
-  ConduitResponse: () => (ConduitResponse),
+  CARRIED_HEADER_PREFIX: () => (CARRIED_HEADER_PREFIX),
   CookieJar: () => (CookieJar),
+  GlobalScope: () => (GlobalScope),
   IncrementalHtmlRewriter: () => (IncrementalHtmlRewriter),
+  MAX_REFERRER_LENGTH: () => (MAX_REFERRER_LENGTH),
   Plugin: () => (Plugin),
+  RAWFRAMES: () => (RAWFRAMES),
   CONNECTIONCLIENT: () => (CONNECTIONCLIENT),
   CONNECTIONCLIENTNAME: () => (CONNECTIONCLIENTNAME),
+  SCRIPT_SOURCE_ATTRIBUTE: () => (SCRIPT_SOURCE_ATTRIBUTE),
   ConnectionClient: () => (ConnectionClient),
   ConnectionFetchHandler: () => (ConnectionFetchHandler),
-  ConnectionFetchTrackedClient: () => (ConnectionFetchTrackedClient),
   ConnectionHeaders: () => (ConnectionHeaders),
   Tap: () => (Tap),
+  canHaveItsURLRewritten: () => (canHaveItsURLRewritten),
+  carriedHeaderName: () => (carriedHeaderName),
   createLocationProxy: () => (createLocationProxy),
+  cssMayHoldUrl: () => (cssMayHoldUrl),
   defaultConfig: () => (defaultConfig),
   defaultConfigDev: () => (defaultConfigDev),
+  eventAttributes: () => (eventAttributes),
+  eventHandlerPrelude: () => (eventHandlerPrelude),
   flagEnabled: () => (flagEnabled),
+  flagValue: () => (flagValue),
+  frozenBaseUrl: () => (frozenBaseUrl),
+  generatedFrameName: () => (generatedFrameName),
   getOwnPropertyDescriptorHandler: () => (getOwnPropertyDescriptorHandler),
   getRewriter: () => (getRewriter),
   getScriptBlockTypeString: () => (getScriptBlockTypeString),
   htmlRules: () => (htmlRules),
   isArchiveMimeType: () => (isArchiveMimeType),
   isAudioOrVideoMimeType: () => (isAudioOrVideoMimeType),
+  isCarriedHeaderName: () => (isCarriedHeaderName),
+  isFetchPreload: () => (isFetchPreload),
   isFontMimeType: () => (isFontMimeType),
+  isFragmentOnly: () => (isFragmentOnly),
+  isGeneratedFrameName: () => (isGeneratedFrameName),
   isHtmlMimeType: () => (isHtmlMimeType),
   isImageMimeType: () => (isImageMimeType),
   isInlineDisplayableMimeType: () => (isInlineDisplayableMimeType),
@@ -127,16 +141,29 @@ __webpack_require__.d(__webpack_exports__, {
   issw: () => (issw),
   iswindow: () => (iswindow),
   isworker: () => (isworker),
+  openWindowSteps: () => (openWindowSteps),
   parseMimeType: () => (parseMimeType),
+  readAddEventListenerOptions: () => (readAddEventListenerOptions),
+  readCookieInit: () => (readCookieInit),
+  readCookieStoreDeleteOptions: () => (readCookieStoreDeleteOptions),
+  readCookieStoreGetOptions: () => (readCookieStoreGetOptions),
+  readEventListenerOptions: () => (readEventListenerOptions),
+  readEventSourceInit: () => (readEventSourceInit),
+  readWorkerOptions: () => (readWorkerOptions),
+  readWorkletOptions: () => (readWorkletOptions),
   rwBlob: () => (rwBlob),
   rwCss: () => (rwCss),
+  rwHistoryUrl: () => (rwHistoryUrl),
   rwHtml: () => (rwHtml),
   rwJs: () => (rwJs),
   rwJsInner: () => (rwJsInner),
   rwSrcset: () => (rwSrcset),
   rwUrl: () => (rwUrl),
   rwWorkers: () => (rwWorkers),
+  sameDocumentUrl: () => (sameDocumentUrl),
   setWasm: () => (setWasm),
+  splitFragment: () => (splitFragment),
+  uncarriedHeaderName: () => (uncarriedHeaderName),
   unrwBlob: () => (unrwBlob),
   unrwCss: () => (unrwCss),
   unrwHtml: () => (unrwHtml),
@@ -147,28 +174,43 @@ __webpack_require__.d(__webpack_exports__, {
 // Re-exports of globalThis.$net (set by the IIFE bundle).
 const __external = /** @type {any} */ (globalThis).$net;
 const {
-	ConduitResponse,
+	CARRIED_HEADER_PREFIX,
 	CookieJar,
+	GlobalScope,
 	IncrementalHtmlRewriter,
+	MAX_REFERRER_LENGTH,
 	Plugin,
+	RAWFRAMES,
 	CONNECTIONCLIENT,
 	CONNECTIONCLIENTNAME,
+	SCRIPT_SOURCE_ATTRIBUTE,
 	ConnectionClient,
 	ConnectionFetchHandler,
-	ConnectionFetchTrackedClient,
 	ConnectionHeaders,
 	Tap,
+	canHaveItsURLRewritten,
+	carriedHeaderName,
 	createLocationProxy,
+	cssMayHoldUrl,
 	defaultConfig,
 	defaultConfigDev,
+	eventAttributes,
+	eventHandlerPrelude,
 	flagEnabled,
+	flagValue,
+	frozenBaseUrl,
+	generatedFrameName,
 	getOwnPropertyDescriptorHandler,
 	getRewriter,
 	getScriptBlockTypeString,
 	htmlRules,
 	isArchiveMimeType,
 	isAudioOrVideoMimeType,
+	isCarriedHeaderName,
+	isFetchPreload,
 	isFontMimeType,
+	isFragmentOnly,
+	isGeneratedFrameName,
 	isHtmlMimeType,
 	isImageMimeType,
 	isInlineDisplayableMimeType,
@@ -184,16 +226,29 @@ const {
 	issw,
 	iswindow,
 	isworker,
+	openWindowSteps,
 	parseMimeType,
+	readAddEventListenerOptions,
+	readCookieInit,
+	readCookieStoreDeleteOptions,
+	readCookieStoreGetOptions,
+	readEventListenerOptions,
+	readEventSourceInit,
+	readWorkerOptions,
+	readWorkletOptions,
 	rwBlob,
 	rwCss,
+	rwHistoryUrl,
 	rwHtml,
 	rwJs,
 	rwJsInner,
 	rwSrcset,
 	rwUrl,
 	rwWorkers,
+	sameDocumentUrl,
 	setWasm,
+	splitFragment,
+	uncarriedHeaderName,
 	unrwBlob,
 	unrwCss,
 	unrwHtml,
@@ -364,12 +419,12 @@ class RemoteTransport {
         });
     }
 }
-const sw = navigator.serviceWorker.controller;
+const sw = navigator.serviceWorker?.controller;
 function load(init) {
     if (_mercuryworkshop_net__rspack_import_2.CONNECTIONCLIENT in globalThis) {
         globalThis[_mercuryworkshop_net__rspack_import_2.CONNECTIONCLIENT].syncDocumentInit({
             initHeaders: init.initHeaders,
-            history: init.history,
+            referrer: init.referrer,
             cookies: init.cookies
         });
         return;
@@ -381,9 +436,6 @@ function load(init) {
     delete self.WASM;
     (0,_mercuryworkshop_net__rspack_import_2.setWasm)(wasm);
     new ExecutionContextWrapper(globalThis, init);
-}
-function createFrameId() {
-    return `${Array(8).fill(0).map(()=>Math.floor(Math.random() * 36).toString(36)).join("")}`;
 }
 class ExecutionContextWrapper {
     global;
@@ -441,9 +493,6 @@ class ExecutionContextWrapper {
     }
     injectCORE() {
         const frame = this.global.frameElement;
-        if (frame && !frame.name) {
-            window.name = frame.name = createFrameId();
-        }
         let netFrame = frame?.[_symbols__rspack_import_1.FRAMEHANDLE];
         let isTopLevel = true;
         if (!netFrame) {
@@ -455,7 +504,7 @@ class ExecutionContextWrapper {
                     currentwin = currentwin.parent.window;
                     continue;
                 }
-                const currentFrame = currentclient.descriptors.get("window.frameElement", currentwin);
+                const currentFrame = new currentclient.native.window(currentwin).frameElement;
                 if (currentFrame && currentFrame[_symbols__rspack_import_1.FRAMEHANDLE]) {
                     netFrame = currentFrame[_symbols__rspack_import_1.FRAMEHANDLE];
                     break;
@@ -485,12 +534,15 @@ class ExecutionContextWrapper {
             hookSubcontext: (frameself)=>{
                 const context = new ExecutionContextWrapper(frameself, {
                     ...this.init,
-                    cookies: this.cookieJar.dump()
+                    cookies: this.cookieJar.dump(),
+                    // a frame hooked before the proxy serves it anything keeps the
+                    // browser's referrer, not this document's
+                    referrer: undefined
                 });
                 return context.client;
             },
             initHeaders: this.init.initHeaders,
-            history: this.init.history
+            referrer: this.init.referrer
         });
         const frameInitContext = {
             window: this.global.window,
@@ -505,6 +557,6 @@ class ExecutionContextWrapper {
 
 })();
 
-$netCtl = __webpack_exports__;
+self.$netCtl = __webpack_exports__;
 })()
 ;
