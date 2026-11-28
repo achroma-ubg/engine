@@ -1489,9 +1489,9 @@ __webpack_require__.d(__webpack_exports__, {
 
 const config = {
     prefix: "/~/sj/",
-    netPath: "/net/runtime.js",
-    injectPath: "/core/inject.js",
-    wasmPath: "/net/runtime.wasm",
+    netPath: "/net/runtime.js?v=3a",
+    injectPath: "/core/inject.js?v=3a",
+    wasmPath: "/net/runtime.wasm?v=3a",
     virtualWasmPath: "net.wasm.js",
     codec: {
         encode: (url)=>{
